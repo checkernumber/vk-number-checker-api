@@ -1,37 +1,19 @@
-"""Offline consistency checks for this repository's contract files."""
+"""Historical examples must not advertise a current API."""
+import json
 from pathlib import Path
-import json,subprocess,sys
 import yaml
 from openapi_spec_validator import validate_spec
-ROOT=Path(__file__).resolve().parents[1]
-def check():
- m=json.loads((ROOT/'product.json').read_text());spec=yaml.safe_load((ROOT/'openapi.yaml').read_text());validate_spec(spec)
- assert m.get('status')!='retired','Retired products must not advertise active operations'
- assert m['base_url'].rstrip('/') in [x['url'].rstrip('/') for x in spec['servers']], 'API base URL differs'
- for name,ep in m.get('endpoints',{}).items():
-  assert ep['method'].lower() in spec['paths'].get(ep['path'],{}),f'Endpoint mismatch: {name}'
- products=m.get('products',[])
- if m['mode']=='async' and products:
-  props=spec['paths']['/v1/tasks']['post']['requestBody']['content']['multipart/form-data']['schema']['properties']
-  codes={x.get('task_type',x.get('type')) for x in products}
-  assert 'tg_username_full' not in codes,'Retired task type advertised'
-  assert set(props['task_type']['enum'])==codes,'Supported task selectors differ'
-  for p in products:
-   code=p.get('task_type',p.get('type'));lo=p.get('min_numbers',p.get('min'));hi=p.get('max_numbers',p.get('max'))
-   assert 0<lo<=hi and p['min_billable_numbers']>=0, f'Invalid limits: {code}'
-   if 'x-product-limits' in spec:
-    assert spec['x-product-limits'][code]=={'product_id':p['product_id'],'min_items':lo,'max_items':hi,'min_billable_numbers':p['min_billable_numbers']}, f'OpenAPI limits differ: {code}'
-   fields=p.get('result_fields',p.get('fields'))
-   declared=spec.get('x-result-csv-columns',{}).get(code)
-   if declared is not None:assert declared==fields,f'CSV columns differ: {code}'
-   row=spec.get('components',{}).get('schemas',{}).get('ResultRow',{})
-   if len(products)==1 and 'x-csv-columns' in row:assert row['x-csv-columns']==fields,'CSV column order/case differs'
-   # Ensure both human and machine-readable documentation state the reviewed bounds.
-   expected=f'| `{code}` | {lo:,} | {hi:,} | {p["min_billable_numbers"]:,} |'
-   for filename in ['README.md','llms.txt']:
-    text=(ROOT/filename).read_text()
-    if 'x-product-limits' in spec:assert expected in text,f'{filename} limits differ: {code}'
- test=ROOT/'tests/test_contract.py'
- if test.exists():subprocess.run([sys.executable,str(test)],cwd=ROOT,check=True)
- print('Contract checks passed.')
-if __name__=='__main__':check()
+
+root = Path(__file__).resolve().parents[1]
+manifest = json.loads((root / "product.json").read_text())
+spec = yaml.safe_load((root / "openapi.yaml").read_text())
+validate_spec(spec)
+assert manifest["status"] == "historical"
+assert manifest["endpoints"] == {} and spec["paths"] == {}
+assert manifest["canonical_docs"] is None
+assert manifest["products"]
+for product in manifest["products"]:
+    assert product["status"] == "historical" and not product.get("available")
+for filename in ("README.md", "llms.txt"):
+    assert "historical examples" in (root / filename).read_text().lower()
+print("Historical documentation checks passed.")
